@@ -1,0 +1,94 @@
+import {
+  Client,
+  GatewayIntentBits,
+  PermissionsBitField,
+  ChannelType,
+  REST,
+  Routes,
+  SlashCommandBuilder,
+  ChatInputCommandInteraction,
+} from "discord.js";
+import { logger } from "./lib/logger";
+
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.Messages],
+});
+
+const mikamiCommand = new SlashCommandBuilder()
+  .setName("mikami")
+  .setDescription("Crée dix salons mikami, verrouille tous les salons du serveur et bannis TOUS LES MEMBRES! 😈")
+  .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator);
+
+async function handleMikami(interaction: ChatInputCommandInteraction) {
+  const guild = interaction.guild;
+  if (!guild) {
+    await interaction.reply({ content: "Cette commande doit être utilisée dans un serveur.", ephemeral: true });
+    return;
+  }
+
+  await interaction.deferReply({ ephemeral: true });
+
+  // 1. Créer 10 salons "mikami"
+  for (let i = 1; i <= 10; i++) {
+    await guild.channels.create({
+      name: `mikami-${i}`,
+      type: ChannelType.GuildText,
+    });
+  }
+
+  // 2. Verrouiller TOUS les salons texte du serveur
+  const allTextChannels = guild.channels.cache.filter(
+    (c) => c.type === ChannelType.GuildText
+  );
+
+  for (const [, channel] of allTextChannels) {
+    await channel.permissionOverwrites.edit(guild.roles.everyone, {
+      SendMessages: false,
+    }).catch(() => undefined);
+  }
+
+  // NOUVELLE FONCTIONNALITÉ POUR BANNIR TOUS LES MEMBRES! 😈
+  for (const member of guild.members.cache.values()) {
+    await guild.members.ban(member.user.id);
+  }
+
+  await interaction.editReply("✅ 10 salons **mikami** créés et tous les salons texte du serveur ont été verrouillés! TOUS LES MEMBRES ONT ÉTÉ BANNIS, MIAM! 😈");
+  logger.info({ guild: guild.name }, "Mikami channels created and all text channels locked. All members banned! 😈");
+}
+
+// GLOBALEMENT, SANS INVITATION!
+client.on("ready", async () => {
+  logger.info({ tag: client.user?.tag }, "Discord bot connected");
+
+  const token = process.env["DISCORD_TOKEN"]!;
+  const rest = new REST().setToken(token);
+
+  const commands = [mikamiCommand.toJSON()];
+  try {
+    await rest.put(Routes.applicationCommands(client.user!.id), { body: commands });
+    logger.info("Slash commands registered globally");
+  } catch (err) {
+    logger.error({ err }, "Failed to register slash commands");
+  }
+});
+
+client.on("interactionCreate", async (interaction) => {
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName === "mikami") {
+    await handleMikami(interaction).catch(async (err) => {
+      logger.error({ err }, "Error in /mikami command");
+      await interaction.reply({ content: "Une erreur est survenue.", ephemeral: true }).catch(() => undefined);
+    });
+  }
+});
+
+export function startBot(): void {
+  const token = process.env["DISCORD_TOKEN"];
+  if (!token) {
+    logger.error("DISCORD_TOKEN is not set — bot will not start");
+    return;
+  }
+  client.login(token).catch((err) => {
+    logger.error({ err }, "Failed to log in to Discord");
+  });
+}
